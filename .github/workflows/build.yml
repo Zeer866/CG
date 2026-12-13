@@ -1,4 +1,4 @@
-name: Compilar APK
+name: Compilar CG (Android y Windows)
 
 on:
   push:
@@ -38,5 +38,43 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp CG/app/build/outputs/apk/debug/app-debug.apk CG.apk
-          gh release create "v1.0.${{ github.run_number }}" CG.apk --title "CG 1.0.${{ github.run_number }}" --notes "Actualización obligatoria: abre el juego y pulsa ACTUALIZAR." --target "${{ github.sha }}" --latest
-          
+          gh release create "v1.0.${{ github.run_number }}" CG.apk --title "CG 1.0.${{ github.run_number }}" --notes "Actualización obligatoria: abre el juego y pulsa ACTUALIZAR. Android: CG.apk. Windows: CG-Setup.exe." --target "${{ github.sha }}" --latest
+
+  windows:
+    needs: apk
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descomprimir el proyecto
+        shell: pwsh
+        run: Expand-Archive -Path CG.zip -DestinationPath . -Force
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparar el juego
+        shell: bash
+        run: |
+          mkdir -p CG/windows/www
+          cp -r CG/app/src/main/assets/. CG/windows/www/
+          SERV=""
+          if [ -f servidor.txt ]; then SERV=$(tr -d '\r\n ' < servidor.txt); fi
+          case "$SERV" in
+            "") ;;
+            https://*) ;;
+            *) SERV="https://${SERV}.alwaysdata.net/api.php" ;;
+          esac
+          printf "window.CG_SERVER = '%s';\nwindow.CG_BUILD = %s;\nwindow.CG_REPO = 'Zeer866/CG';\n" "$SERV" "${{ github.run_number }}" > CG/windows/www/js/config.js
+          cat CG/windows/www/js/config.js
+      - name: Compilar el instalador de Windows
+        working-directory: CG/windows
+        shell: bash
+        run: |
+          npm install --no-audit --no-fund
+          npm version 1.0.${{ github.run_number }} --no-git-tag-version
+          npx electron-builder --win nsis --publish never
+      - name: Subir CG-Setup.exe a la misma versión
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v1.0.${{ github.run_number }}" CG/windows/dist/CG-Setup.exe --clobber
+        
