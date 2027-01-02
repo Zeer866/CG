@@ -11,12 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Descomprimir el proyecto
+        run: unzip -o CG.zip
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Comprobar que los niveles se pueden completar
-        run: |
-          if [ -f tools/test-levels.js ]; then node tools/test-levels.js; else echo "No hay tools/test-levels.js en el repositorio: se omite esta comprobación"; fi
+        working-directory: CG
+        run: node tools/test-levels.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,6 +34,7 @@ jobs:
           echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/cg-release.jks"
           echo "CG_KEYSTORE=$RUNNER_TEMP/cg-release.jks" >> "$GITHUB_ENV"
       - name: Compilar
+        working-directory: CG
         env:
           CG_KS_PASS: ${{ secrets.CG_KS_PASS }}
           CG_KEY_ALIAS: ${{ secrets.CG_KEY_ALIAS }}
@@ -40,7 +43,7 @@ jobs:
       - name: Comprobar la firma
         run: |
           APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
-          cp app/build/outputs/apk/release/app-release.apk CG-tiendas.apk
+          cp CG/app/build/outputs/apk/release/app-release.apk CG-tiendas.apk
           $APKSIGNER verify --print-certs CG-tiendas.apk
       - name: Guardar el APK
         uses: actions/upload-artifact@v4
