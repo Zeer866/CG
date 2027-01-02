@@ -1,0 +1,49 @@
+name: Compilar para tiendas
+
+# Se ejecuta a mano: pestaña Actions > "Compilar para tiendas" > Run workflow.
+# Necesita 4 Secrets en Settings > Secrets and variables > Actions:
+#   CG_KEYSTORE_B64  (la llave de publicación en base64), CG_KS_PASS, CG_KEY_ALIAS, CG_KEY_PASS
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Comprobar que los niveles se pueden completar
+        run: node tools/test-levels.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Preparar la llave de publicación
+        env:
+          KS_B64: ${{ secrets.CG_KEYSTORE_B64 }}
+        run: |
+          test -n "$KS_B64" || { echo "Falta el Secret CG_KEYSTORE_B64"; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/cg-release.jks"
+          echo "CG_KEYSTORE=$RUNNER_TEMP/cg-release.jks" >> "$GITHUB_ENV"
+      - name: Compilar
+        env:
+          CG_KS_PASS: ${{ secrets.CG_KS_PASS }}
+          CG_KEY_ALIAS: ${{ secrets.CG_KEY_ALIAS }}
+          CG_KEY_PASS: ${{ secrets.CG_KEY_PASS }}
+        run: gradle assembleRelease --no-daemon -Pstore=true -PbuildNumber=${{ github.run_number }}
+      - name: Comprobar la firma
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          cp app/build/outputs/apk/release/app-release.apk CG-tiendas.apk
+          $APKSIGNER verify --print-certs CG-tiendas.apk
+      - name: Guardar el APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CG-tiendas
+          path: CG-tiendas.apk
+          retention-days: 14
